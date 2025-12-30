@@ -1,5 +1,11 @@
 import type { AgentConfig } from "@opencode-ai/sdk"
-import type { BuiltinAgentName, AgentOverrideConfig, AgentOverrides, AgentFactory } from "./types"
+import type {
+  BuiltinAgentName,
+  AgentOverrides,
+  AgentFactory,
+  BaseAgentOverrideConfig,
+  CodeReviewerOverrideConfig,
+} from "./types"
 import { createSisyphusAgent } from "./sisyphus"
 import { createOracleAgent } from "./oracle"
 import { createLibrarianAgent } from "./librarian"
@@ -7,6 +13,7 @@ import { createExploreAgent } from "./explore"
 import { createFrontendUiUxEngineerAgent } from "./frontend-ui-ux-engineer"
 import { createDocumentWriterAgent } from "./document-writer"
 import { createMultimodalLookerAgent } from "./multimodal-looker"
+import { createCodeReviewerAgent } from "./code-reviewer"
 import { deepMerge } from "../shared"
 
 type AgentSource = AgentFactory | AgentConfig
@@ -19,14 +26,19 @@ const agentSources: Record<BuiltinAgentName, AgentSource> = {
   "frontend-ui-ux-engineer": createFrontendUiUxEngineerAgent,
   "document-writer": createDocumentWriterAgent,
   "multimodal-looker": createMultimodalLookerAgent,
+  "code-reviewer": createCodeReviewerAgent,
 }
 
 function isFactory(source: AgentSource): source is AgentFactory {
   return typeof source === "function"
 }
 
-function buildAgent(source: AgentSource, model?: string): AgentConfig {
-  return isFactory(source) ? source(model) : source
+function buildAgent(
+  source: AgentSource,
+  model?: string,
+  options?: Record<string, unknown>
+): AgentConfig {
+  return isFactory(source) ? source(model, options) : source
 }
 
 export function createEnvContext(directory: string): string {
@@ -62,15 +74,22 @@ Here is some useful information about the environment you are running in:
 </env>`
 }
 
+function isCodeReviewerOverride(
+  agentName: string,
+  override: BaseAgentOverrideConfig | CodeReviewerOverrideConfig
+): override is CodeReviewerOverrideConfig {
+  return agentName === "code-reviewer" && "code_reviewer_mode" in override
+}
+
 function mergeAgentConfig(
   base: AgentConfig,
-  override: AgentOverrideConfig
+  override: BaseAgentOverrideConfig
 ): AgentConfig {
   const { prompt_append, ...rest } = override
   const merged = deepMerge(base, rest as Partial<AgentConfig>)
 
-  if (prompt_append && merged.prompt) {
-    merged.prompt = merged.prompt + "\n" + prompt_append
+  if (prompt_append) {
+    merged.prompt = (merged.prompt ?? "") + "\n" + prompt_append
   }
 
   return merged
@@ -91,21 +110,30 @@ export function createBuiltinAgents(
       continue
     }
 
-    const override = agentOverrides[agentName]
-    const model = override?.model ?? (agentName === "Sisyphus" ? systemDefaultModel : undefined)
+    try {
+      const override = agentOverrides[agentName]
+      const model = override?.model ?? (agentName === "Sisyphus" ? systemDefaultModel : undefined)
 
-    let config = buildAgent(source, model)
+      const factoryOptions: Record<string, unknown> = {}
+      if (override && isCodeReviewerOverride(agentName, override)) {
+        factoryOptions.code_reviewer_mode = override.code_reviewer_mode
+      }
 
-    if ((agentName === "Sisyphus" || agentName === "librarian") && directory && config.prompt) {
-      const envContext = createEnvContext(directory)
-      config = { ...config, prompt: config.prompt + envContext }
+      let config = buildAgent(source, model, factoryOptions)
+
+      if (override) {
+        config = mergeAgentConfig(config, override)
+      }
+
+      if (["Sisyphus", "librarian", "code-reviewer", "explore"].includes(agentName) && directory && config.prompt) {
+        const envContext = createEnvContext(directory)
+        config = { ...config, prompt: config.prompt + envContext }
+      }
+
+      result[name] = config
+    } catch (error) {
+      console.error(`[oh-my-opencode] Failed to initialize agent "${name}":`, error)
     }
-
-    if (override) {
-      config = mergeAgentConfig(config, override)
-    }
-
-    result[name] = config
   }
 
   return result

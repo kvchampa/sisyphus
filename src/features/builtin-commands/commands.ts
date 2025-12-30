@@ -1,6 +1,7 @@
 import type { CommandDefinition } from "../claude-code-command-loader"
 import type { BuiltinCommandName, BuiltinCommands } from "./types"
 import { INIT_DEEP_TEMPLATE } from "./templates/init-deep"
+import { REVIEW_PR_TEMPLATE } from "./templates/review-pr"
 
 const BUILTIN_COMMAND_DEFINITIONS: Record<BuiltinCommandName, Omit<CommandDefinition, "name">> = {
   "init-deep": {
@@ -13,6 +14,17 @@ ${INIT_DEEP_TEMPLATE}
 $ARGUMENTS
 </user-request>`,
     argumentHint: "[--create-new] [--max-depth=N]",
+  },
+  "review-pr": {
+    description: "(builtin) Code review using specialized code-reviewer agent",
+    template: `<command-instruction>
+${REVIEW_PR_TEMPLATE}
+</command-instruction>
+
+<user-request>
+$ARGUMENTS
+</user-request>`,
+    argumentHint: "[<pr-number> | <file-path>]",
   },
 }
 

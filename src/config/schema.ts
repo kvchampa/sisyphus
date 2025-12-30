@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { McpNameSchema } from "../mcp/types"
+import { CODE_REVIEWER_MODES } from "../agents/code-reviewer"
 
 const PermissionValue = z.enum(["ask", "allow", "deny"])
 
@@ -24,6 +25,7 @@ export const BuiltinAgentNameSchema = z.enum([
   "frontend-ui-ux-engineer",
   "document-writer",
   "multimodal-looker",
+  "code-reviewer",
 ])
 
 export const OverridableAgentNameSchema = z.enum([
@@ -38,6 +40,7 @@ export const OverridableAgentNameSchema = z.enum([
   "frontend-ui-ux-engineer",
   "document-writer",
   "multimodal-looker",
+  "code-reviewer",
 ])
 
 export const AgentNameSchema = BuiltinAgentNameSchema
@@ -69,9 +72,12 @@ export const HookNameSchema = z.enum([
 
 export const BuiltinCommandNameSchema = z.enum([
   "init-deep",
+  "review-pr",
 ])
 
-export const AgentOverrideConfigSchema = z.object({
+export const CodeReviewerModeSchema = z.enum(CODE_REVIEWER_MODES)
+
+const BaseAgentOverrideConfigSchema = z.object({
   model: z.string().optional(),
   temperature: z.number().min(0).max(2).optional(),
   top_p: z.number().min(0).max(1).optional(),
@@ -88,18 +94,25 @@ export const AgentOverrideConfigSchema = z.object({
   permission: AgentPermissionSchema.optional(),
 })
 
+const CodeReviewerOverrideConfigSchema = BaseAgentOverrideConfigSchema.extend({
+  code_reviewer_mode: CodeReviewerModeSchema.optional(),
+})
+
+export const AgentOverrideConfigSchema = BaseAgentOverrideConfigSchema
+
 export const AgentOverridesSchema = z.object({
-  build: AgentOverrideConfigSchema.optional(),
-  plan: AgentOverrideConfigSchema.optional(),
-  Sisyphus: AgentOverrideConfigSchema.optional(),
-  "OpenCode-Builder": AgentOverrideConfigSchema.optional(),
-  "Planner-Sisyphus": AgentOverrideConfigSchema.optional(),
-  oracle: AgentOverrideConfigSchema.optional(),
-  librarian: AgentOverrideConfigSchema.optional(),
-  explore: AgentOverrideConfigSchema.optional(),
-  "frontend-ui-ux-engineer": AgentOverrideConfigSchema.optional(),
-  "document-writer": AgentOverrideConfigSchema.optional(),
-  "multimodal-looker": AgentOverrideConfigSchema.optional(),
+  build: BaseAgentOverrideConfigSchema.optional(),
+  plan: BaseAgentOverrideConfigSchema.optional(),
+  Sisyphus: BaseAgentOverrideConfigSchema.optional(),
+  "OpenCode-Builder": BaseAgentOverrideConfigSchema.optional(),
+  "Planner-Sisyphus": BaseAgentOverrideConfigSchema.optional(),
+  oracle: BaseAgentOverrideConfigSchema.optional(),
+  librarian: BaseAgentOverrideConfigSchema.optional(),
+  explore: BaseAgentOverrideConfigSchema.optional(),
+  "frontend-ui-ux-engineer": BaseAgentOverrideConfigSchema.optional(),
+  "document-writer": BaseAgentOverrideConfigSchema.optional(),
+  "multimodal-looker": BaseAgentOverrideConfigSchema.optional(),
+  "code-reviewer": CodeReviewerOverrideConfigSchema.optional(),
 })
 
 export const ClaudeCodeConfigSchema = z.object({
@@ -200,5 +213,6 @@ export type SisyphusAgentConfig = z.infer<typeof SisyphusAgentConfigSchema>
 export type CommentCheckerConfig = z.infer<typeof CommentCheckerConfigSchema>
 export type ExperimentalConfig = z.infer<typeof ExperimentalConfigSchema>
 export type DynamicContextPruningConfig = z.infer<typeof DynamicContextPruningConfigSchema>
+export type CodeReviewerMode = z.infer<typeof CodeReviewerModeSchema>
 
 export { McpNameSchema, type McpName } from "../mcp/types"
