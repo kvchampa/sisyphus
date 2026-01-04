@@ -215,12 +215,6 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
           )
         : {};
 
-      log("DEBUG merge order", {
-        userAgentsConductorModel: (userAgents.conductor as Record<string, unknown>)?.model,
-        filteredConfigAgentsConductor: !!filteredConfigAgents.conductor,
-        filteredConfigAgentsConductorModel: (filteredConfigAgents.conductor as Record<string, unknown>)?.model,
-      });
-
       config.agent = {
         ...agentConfig,
         ...Object.fromEntries(
@@ -246,11 +240,6 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     }
 
     const agentResult = config.agent as AgentConfig;
-
-    log("FINAL config.agent conductor", { 
-      conductor: agentResult.conductor,
-      hasModel: !!(agentResult.conductor as Record<string, unknown>)?.model 
-    });
 
     config.tools = {
       ...(config.tools as Record<string, unknown>),
