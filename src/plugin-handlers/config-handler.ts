@@ -1,4 +1,7 @@
 import { createBuiltinAgents } from "../agents";
+import type { AgentConfig as SDKAgentConfig } from "@opencode-ai/sdk";
+import type { AgentOverrides, AgentOverrideConfig } from "../config";
+import { deepMerge } from "../shared";
 import {
   loadUserCommands,
   loadProjectCommands,
@@ -30,10 +33,48 @@ export interface ConfigHandlerDeps {
   modelCacheState: ModelCacheState;
 }
 
+/**
+ * Applies agent overrides from oh-my-opencode.json to external agents
+ * (user agents, project agents, plugin agents).
+ * This enables configuring models for agents defined outside of oh-my-opencode.
+ */
+function applyAgentOverrides(
+  agents: Record<string, SDKAgentConfig>,
+  overrides: AgentOverrides
+): Record<string, SDKAgentConfig> {
+  const result: Record<string, SDKAgentConfig> = {};
+
+  log("applyAgentOverrides called", { 
+    agentNames: Object.keys(agents), 
+    overrideNames: Object.keys(overrides) 
+  });
+
+  for (const [name, config] of Object.entries(agents)) {
+    const override = overrides[name];
+    if (override) {
+      log(`Applying override for agent: ${name}`, { override });
+      const { prompt_append, ...rest } = override;
+      const merged = deepMerge(config, rest as Partial<SDKAgentConfig>);
+
+      if (prompt_append && merged.prompt) {
+        merged.prompt = merged.prompt + "\n" + prompt_append;
+      }
+
+      result[name] = merged;
+    } else {
+      result[name] = config;
+    }
+  }
+
+  return result;
+}
+
 export function createConfigHandler(deps: ConfigHandlerDeps) {
   const { ctx, pluginConfig, modelCacheState } = deps;
 
   return async (config: Record<string, unknown>) => {
+    log("CONFIG HANDLER CALLED", { agents: pluginConfig.agents });
+    
     type ProviderConfig = {
       options?: { headers?: Record<string, string> };
       models?: Record<string, { limit?: { context?: number } }>;
@@ -95,13 +136,15 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
       config.model as string | undefined
     );
 
+    const agentOverrides = pluginConfig.agents ?? {};
+
     const userAgents = (pluginConfig.claude_code?.agents ?? true)
-      ? loadUserAgents()
+      ? applyAgentOverrides(loadUserAgents(), agentOverrides)
       : {};
     const projectAgents = (pluginConfig.claude_code?.agents ?? true)
-      ? loadProjectAgents()
+      ? applyAgentOverrides(loadProjectAgents(), agentOverrides)
       : {};
-    const pluginAgents = pluginComponents.agents;
+    const pluginAgents = applyAgentOverrides(pluginComponents.agents, agentOverrides);
 
     const isSisyphusEnabled = pluginConfig.sisyphus_agent?.disabled !== true;
     const builderEnabled =
@@ -177,10 +220,10 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
         ...Object.fromEntries(
           Object.entries(builtinAgents).filter(([k]) => k !== "Sisyphus")
         ),
+        ...filteredConfigAgents,
         ...userAgents,
         ...projectAgents,
         ...pluginAgents,
-        ...filteredConfigAgents,
         build: { ...configAgent?.build, mode: "subagent" },
         ...(replacePlan
           ? { plan: { ...configAgent?.plan, mode: "subagent" } }
@@ -189,10 +232,10 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     } else {
       config.agent = {
         ...builtinAgents,
+        ...configAgent,
         ...userAgents,
         ...projectAgents,
         ...pluginAgents,
-        ...configAgent,
       };
     }
 
