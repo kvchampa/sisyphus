@@ -83,6 +83,107 @@ function mergeAgentConfig(
   return merged
 }
 
+/**
+ * Check if any agents in the config use a Google Gemini model.
+ * Used to conditionally load Google auth plugin only when needed.
+ *
+ * @param agents - Record of agent configurations
+ * @returns true if at least one agent uses a google/gemini-* model
+ */
+export function hasGeminiModelAgents(
+  agents: Record<string, AgentConfig>
+): boolean {
+  return Object.values(agents).some(
+    (agent) => agent.model?.startsWith("google/gemini") ?? false
+  )
+}
+
+/**
+ * Check if any of the provided external agents (user, project, plugin) use Gemini models.
+ * This function should be called with loaded agent configs to detect Gemini usage
+ * in agents defined outside pluginConfig.
+ *
+ * @param externalAgents - Array of agent config records (user agents, project agents, etc.)
+ * @param disabledAgents - List of disabled agent names to exclude from check
+ * @returns true if at least one non-disabled external agent uses a google/gemini-* model
+ */
+export function hasExternalGeminiAgents(
+  externalAgents: Array<Record<string, AgentConfig>>,
+  disabledAgents: string[] = []
+): boolean {
+  const disabledSet = new Set(disabledAgents)
+  
+  for (const agents of externalAgents) {
+    for (const [name, config] of Object.entries(agents)) {
+      // Skip if this agent is disabled
+      if (disabledSet.has(name)) {
+        continue
+      }
+      
+      // Check if agent uses a Gemini model
+      if (config.model?.startsWith("google/gemini")) {
+        return true
+      }
+    }
+  }
+  
+  return false
+}
+
+/**
+ * Agents that use Gemini models by default.
+ * These are the only agents that would trigger Google auth requirement.
+ */
+const GEMINI_AGENTS: BuiltinAgentName[] = [
+  "frontend-ui-ux-engineer",
+  "document-writer",
+  "multimodal-looker",
+]
+
+/**
+ * Check if any Gemini-using agents will be active based on configuration.
+ * This is a lightweight check that doesn't require building all agents.
+ *
+ * @param disabledAgents - List of disabled agent names from pluginConfig
+ * @param agentOverrides - Agent overrides from pluginConfig
+ * @returns true if at least one Gemini agent will be active
+ */
+export function willHaveGeminiAgents(
+  disabledAgents: BuiltinAgentName[] = [],
+  agentOverrides: AgentOverrides = {}
+): boolean {
+  for (const agentName of GEMINI_AGENTS) {
+    // Check if this Gemini agent is disabled
+    if (disabledAgents.includes(agentName)) {
+      continue
+    }
+
+    // Check if user overrode the model to a non-Gemini model
+    const override = agentOverrides[agentName]
+    if (override?.model && !override.model.startsWith("google/gemini")) {
+      continue
+    }
+
+    // This Gemini agent is active with a Gemini model
+    return true
+  }
+
+  // Also check if any other agent was overridden to use Gemini
+  for (const [agentName, override] of Object.entries(agentOverrides)) {
+    // Skip if this agent is disabled
+    if (disabledAgents.includes(agentName as BuiltinAgentName)) {
+      continue
+    }
+
+    // Check if user set a Gemini model for a non-default-Gemini agent
+    if (override?.model?.startsWith("google/gemini")) {
+      return true
+    }
+  }
+
+  return false
+}
+
 export function createBuiltinAgents(
   disabledAgents: BuiltinAgentName[] = [],
   agentOverrides: AgentOverrides = {},
