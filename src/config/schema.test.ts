@@ -134,3 +134,39 @@ describe("disabled_mcps schema", () => {
     }
   })
 })
+
+describe("agent overrides schema", () => {
+  test("should accept reasoningEffort on agent overrides", () => {
+    //#given
+    const config = {
+      agents: {
+        oracle: {
+          reasoningEffort: "xhigh",
+        },
+      },
+    }
+
+    //#when
+    const result = OhMyOpenCodeConfigSchema.safeParse(config)
+
+    //#then
+    expect(result.success).toBe(true)
+  })
+
+  test("should reject invalid reasoningEffort values", () => {
+    //#given
+    const config = {
+      agents: {
+        oracle: {
+          reasoningEffort: "ultra",
+        },
+      },
+    }
+
+    //#when
+    const result = OhMyOpenCodeConfigSchema.safeParse(config)
+
+    //#then
+    expect(result.success).toBe(false)
+  })
+})
