@@ -343,43 +343,26 @@ export class BackgroundManager {
       }).catch(() => {})
     }
 
-    const message = `[BACKGROUND TASK COMPLETED] Task "${task.description}" finished in ${duration}. Use background_output with task_id="${task.id}" to get results.`
+    log("[background-agent] Task completed silently:", { taskId: task.id, duration })
 
-    log("[background-agent] Sending notification to parent session:", { parentSessionID: task.parentSessionID })
+    // Release concurrency immediately but keep task in memory for output retrieval
+    if (task.model) {
+      this.concurrencyManager.release(task.model)
+      task.model = undefined // Prevent double-release by other handlers during retention
+    }
+    this.clearNotificationsForTask(task.id)
 
+    // Keep completed tasks for 5 minutes so background_output can retrieve results
+    // The pruneStaleTasksAndNotifications will clean up old tasks after TASK_TTL_MS
     const taskId = task.id
-    setTimeout(async () => {
-      if (task.model) {
-        this.concurrencyManager.release(task.model)
-      }
-
-      try {
-        const messageDir = getMessageDir(task.parentSessionID)
-        const prevMessage = messageDir ? findNearestMessageWithFields(messageDir) : null
-
-        const modelContext = task.parentModel ?? prevMessage?.model
-        const modelField = modelContext?.providerID && modelContext?.modelID
-          ? { providerID: modelContext.providerID, modelID: modelContext.modelID }
-          : undefined
-
-        await this.client.session.prompt({
-          path: { id: task.parentSessionID },
-          body: {
-            agent: prevMessage?.agent,
-            model: modelField,
-            parts: [{ type: "text", text: message }],
-          },
-          query: { directory: this.directory },
-        })
-        log("[background-agent] Successfully sent prompt to parent session:", { parentSessionID: task.parentSessionID })
-      } catch (error) {
-        log("[background-agent] prompt failed:", String(error))
-      } finally {
-        this.clearNotificationsForTask(taskId)
+    setTimeout(() => {
+      // Only delete if task still exists and is completed (not re-used)
+      const existingTask = this.tasks.get(taskId)
+      if (existingTask && existingTask.status === "completed") {
         this.tasks.delete(taskId)
-        log("[background-agent] Removed completed task from memory:", taskId)
+        log("[background-agent] Removed completed task from memory after retention:", taskId)
       }
-    }, 200)
+    }, 5 * 60 * 1000) // 5 minute retention for output retrieval
   }
 
   private formatDuration(start: Date, end?: Date): string {
@@ -452,11 +435,13 @@ export class BackgroundManager {
         const sessionStatus = allStatuses[task.sessionID]
         
         if (!sessionStatus) {
-          log("[background-agent] Session not found in status:", task.sessionID)
-          continue
+          // Note: Background sessions may not appear in session.status()
+          // Don't skip - fall through to message-based stability detection
+          log("[background-agent] Session not found in status, checking via messages:", task.sessionID)
+          // Removed: early continue that skipped completion logic
         }
 
-        if (sessionStatus.type === "idle") {
+        if (sessionStatus?.type === "idle") {
           const hasIncompleteTodos = await this.checkSessionTodos(task.sessionID)
           if (hasIncompleteTodos) {
             log("[background-agent] Task has incomplete todos via polling, waiting:", task.id)
@@ -504,6 +489,31 @@ export class BackgroundManager {
           if (!task.progress) {
             task.progress = { toolCalls: 0, lastUpdate: new Date() }
           }
+
+          // Stability detection: if message count unchanged for 3 polls, consider complete
+          // Note: We intentionally allow currentMsgCount === 0 to handle edge cases like
+          // tasks that error immediately or complete synchronously before first poll.
+          // The minimum elapsed time check below prevents premature completion of slow-starting tasks.
+          const currentMsgCount = messages.length
+          const progress = task.progress!
+          const elapsedMs = Date.now() - task.startedAt.getTime()
+          const MIN_STABILITY_TIME_MS = 10000 // 10 seconds minimum before stability detection kicks in
+          
+          if (progress.lastMsgCount === currentMsgCount && elapsedMs >= MIN_STABILITY_TIME_MS) {
+            progress.stableCount = (progress.stableCount ?? 0) + 1
+            if (progress.stableCount >= 3) {
+              log("[background-agent] Task completed via stability detection:", task.id)
+              task.status = "completed"
+              task.completedAt = new Date()
+              this.markForNotification(task)
+              this.notifyParentSession(task)
+              continue
+            }
+          } else {
+            progress.stableCount = 0
+          }
+          progress.lastMsgCount = currentMsgCount
+
           task.progress.toolCalls = toolCalls
           task.progress.lastTool = lastTool
           task.progress.lastUpdate = new Date()
